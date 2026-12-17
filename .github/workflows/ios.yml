@@ -1,0 +1,81 @@
+name: Build iPhone IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - Sources/**
+      - Web/**
+      - Upstream/**
+      - .github/workflows/ios.yml
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare project
+        run: |
+          brew install xcodegen
+          cp Upstream/cast.html Web/cast.html
+          cp LICENSE Web/LICENSE.txt
+          cat > project.yml <<'EOF'
+          name: VR
+          options:
+            deploymentTarget:
+              iOS: '16.0'
+          settings:
+            base:
+              SWIFT_VERSION: '5.0'
+              CODE_SIGNING_ALLOWED: NO
+              MARKETING_VERSION: '1.0'
+              CURRENT_PROJECT_VERSION: '1'
+          targets:
+            VR:
+              type: application
+              platform: iOS
+              sources:
+                - path: Sources
+                - path: Web
+                  type: folder
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.arshdeep71.vr
+                  GENERATE_INFOPLIST_FILE: YES
+                  INFOPLIST_KEY_NSCameraUsageDescription: Show your surroundings and track hands.
+                  INFOPLIST_KEY_NSMicrophoneUsageDescription: Enable supported audio features.
+                  INFOPLIST_KEY_NSMotionUsageDescription: Track device movement.
+                  INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Show local weather.
+                  INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
+                  TARGETED_DEVICE_FAMILY: '1'
+              info:
+                path: Info.plist
+                properties:
+                  CFBundleDisplayName: VR
+                  NSCameraUsageDescription: Show your surroundings and track hands.
+                  NSMicrophoneUsageDescription: Enable supported audio features.
+                  NSMotionUsageDescription: Track device movement.
+                  NSLocationWhenInUseUsageDescription: Show local weather.
+                  NSAppTransportSecurity:
+                    NSAllowsLocalNetworking: true
+                  UILaunchScreen: {}
+          EOF
+          xcodegen generate
+      - name: Compile device app
+        run: |
+          xcodebuild -project VR.xcodeproj -scheme VR -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/VR.app Payload/
+          test -f Payload/VR.app/VR
+          test -f Payload/VR.app/Web/index.html
+          /usr/bin/zip -qry VR-unsigned.ipa Payload
+          unzip -t VR-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VR-unsigned-IPA
+          path: VR-unsigned.ipa
+          if-no-files-found: error
